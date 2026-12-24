@@ -5,16 +5,16 @@ name: evalgate
 on:
   push:
     branches: [main]
-    paths: &paths
+    paths: # keep in sync with the "What changed" step
       - prompts/**
       - config/models.yml
       - corpus/processed/**
       - evals/golden_qa.jsonl
       - src/rtc/**
       - docker/calculadora.Dockerfile
+      - uv.lock
       - .github/workflows/evalgate.yml
-  pull_request:
-    paths: *paths
+  pull_request: # every one: `gate` is a required check, so it must always report
   workflow_dispatch:
 concurrency:
   group: evalgate-${{ github.ref }}
@@ -23,8 +23,6 @@ permissions:
   pull-requests: write # pull requests: the comment
 jobs:
   gate:
-    # Pull requests from forks get no secrets, so they cannot reach the model.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -33,19 +31,44 @@ jobs:
       HF_HOME: ${{ github.workspace }}/.cache/hf
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+        with:
+          fetch-depth: 2 # a pull request is checked out as a merge commit; its first parent is main
+      - name: What changed
+        id: changed
+        env:
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          relevant=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only HEAD^1 HEAD -- \
+              prompts config/models.yml corpus/processed evals/golden_qa.jsonl src/rtc docker/calculadora.Dockerfile uv.lock .github/workflows/evalgate.yml)
+            [ -n "$files" ] || relevant=false
+          fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+          if [ "$relevant" = false ]; then
+            echo "Nothing the answers depend on changed: no evaluation needed." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$FORK" = true ]; then
+            echo "::error::Forks get no model credentials. A maintainer has to evaluate this from a branch."
+            exit 1
+          fi
+      - if: steps.changed.outputs.relevant == 'true'
+        uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.11"
-      - run: uv sync --locked
-      - name: Embedding and reranker models, corpus index
+      - if: steps.changed.outputs.relevant == 'true'
+        run: uv sync --locked
+      - if: steps.changed.outputs.relevant == 'true'
+        name: Embedding and reranker models, corpus index
         uses: actions/cache@v4
         with:
           path: |
             .cache/hf
             .cache/embeddings
           key: retrieval-${{ hashFiles('corpus/processed/**', 'src/rtc/retrieve/**') }}
-      - uses: docker/setup-buildx-action@v3
-      - name: Build the official calculator (cached)
+      - if: steps.changed.outputs.relevant == 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: steps.changed.outputs.relevant == 'true'
+        name: Build the official calculator (cached)
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -54,14 +77,17 @@ jobs:
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Start the calculator
+      - if: steps.changed.outputs.relevant == 'true'
+        name: Start the calculator
         run: |
           docker run -d -p 8080:8080 calculadora
           curl -fsS --retry 40 --retry-delay 3 --retry-all-errors \
             localhost:8080/api/calculadora/dados-abertos/versao
-      - id: model
+      - if: steps.changed.outputs.relevant == 'true'
+        id: model
         run: echo "name=$(yq .agent config/models.yml)" >> "$GITHUB_OUTPUT"
-      - uses: victorpinheiroo/evalgate-br@v0.4.0
+      - if: steps.changed.outputs.relevant == 'true'
+        uses: victorpinheiroo/evalgate-br@v0.4.1
         with:
           suite: rtc.evalgate_suite:ReformaSuite
           model: databricks/${{ steps.model.outputs.name }}
