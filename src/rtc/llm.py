@@ -108,6 +108,7 @@ class DatabricksClient:
     """Databricks Model Serving (Free Edition foundation models), OpenAI-style chat payload."""
 
     provider = "databricks"
+    extra: dict[str, Any] = {}  # provider-specific payload fields
 
     def __init__(self, model: str, timeout: float = 180, max_tokens: int = 2000):
         from databricks.sdk import WorkspaceClient
@@ -117,11 +118,16 @@ class DatabricksClient:
         self._http = httpx.Client(timeout=timeout)
         self._max_tokens = max_tokens
 
+    def _endpoint(self) -> tuple[str, dict[str, str]]:
+        """(url, auth headers); headers are rebuilt per request because OAuth tokens expire."""
+        host = self._w.config.host
+        return f"{host}/serving-endpoints/{self.model}/invocations", self._w.config.authenticate()
+
     def _post(self, payload: dict, max_retries: int = 6) -> httpx.Response:
-        url = f"{self._w.config.host}/serving-endpoints/{self.model}/invocations"
         for attempt in range(max_retries + 1):
             try:
-                resp = self._http.post(url, headers=self._w.config.authenticate(), json=payload)
+                url, headers = self._endpoint()
+                resp = self._http.post(url, headers=headers, json={**payload, **self.extra})
             except httpx.TransportError:
                 if attempt == max_retries:
                     raise
@@ -198,6 +204,24 @@ class DatabricksClient:
         return out
 
 
+class GeminiClient(DatabricksClient):
+    """Google AI Studio free tier through its OpenAI-compatible endpoint (GEMINI_API_KEY)."""
+
+    provider = "google"
+    URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+
+    # max_tokens is higher than on Databricks because it also covers the model's thinking.
+    def __init__(self, model: str, timeout: float = 180, max_tokens: int = 8000):
+        self._key = os.environ["GEMINI_API_KEY"]
+        self.model = model
+        self.extra = {"model": model}
+        self._http = httpx.Client(timeout=timeout)
+        self._max_tokens = max_tokens
+
+    def _endpoint(self) -> tuple[str, dict[str, str]]:
+        return self.URL, {"Authorization": f"Bearer {self._key}"}
+
+
 class CachedClient:
     """Disk cache keyed by (cache_key = prompt version, provider, model, hash of the input)."""
 
@@ -238,6 +262,7 @@ CACHE_DIR = Path(
 
 
 def make_client(model: str, cache: bool = True) -> LLMClient:
-    """`model` is a Databricks serving endpoint name; other providers plug in here."""
-    client: LLMClient = DatabricksClient(model)
+    """`model` is a Databricks serving endpoint name, or "google:<model>" for Gemini."""
+    provider, _, rest = model.partition(":")
+    client: LLMClient = GeminiClient(rest) if provider == "google" else DatabricksClient(model)
     return CachedClient(client, CACHE_DIR) if cache else client

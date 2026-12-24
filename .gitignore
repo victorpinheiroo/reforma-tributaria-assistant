@@ -28,3 +28,7 @@ Thumbs.db
 
 # Raw sources are committed gzipped (corpus/raw/*.htm.gz); the expanded copies are local only
 corpus/raw/*.htm
+
+# evalgate run records and Inspect logs
+runs/
+logs/

@@ -103,6 +103,7 @@ uv run python -m rtc.ingest.build         # corpus/processed from corpus/raw (pi
 uv run python -m rtc.retrieval_eval       # evals/results/retrieval.md
 uv run python -m rtc.qa_eval              # evals/results/qa.md (needs Databricks auth)
 uv run python -m rtc.verify_eval          # evals/results/verify.md
+uv run evalgate run --suite rtc.evalgate_suite:ReformaSuite --all-models   # end to end, per model
 uv run python scripts/mcp_smoke.py        # MCP over stdio against the live calculator
 ```
 
@@ -121,6 +122,7 @@ src/rtc/
   verify.py        number origin, vigência, citation support
   api.py           FastAPI
   *_eval.py        evaluations
+  evalgate_suite.py  adapter for evalgate-br (model leaderboard and CI gate)
 app/               Streamlit (renders the API only)
 prompts/           versioned prompts (router, tools, synth, judge)
 evals/             golden sets and results

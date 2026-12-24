@@ -27,7 +27,7 @@ rtc-tools = "rtc.mcp_server:main"
 app = [
     "streamlit>=1.67.0",
 ]
-dev = ["pytest>=8", "ruff>=0.5"]
+dev = ["evalgate-br", "pytest>=8", "ruff>=0.5"]
 
 [build-system]
 requires = ["hatchling"]
@@ -60,6 +60,7 @@ select = ["E", "F", "I", "B", "UP"]
 
 # CPU-only torch on Linux (CI, Docker): the default wheel ships CUDA and is several GB.
 [tool.uv.sources]
+evalgate-br = { git = "https://github.com/victorpinheiroo/evalgate-br", tag = "v0.2.0" }
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [[tool.uv.index]]

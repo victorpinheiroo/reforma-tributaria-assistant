@@ -1,0 +1,115 @@
+"""The golden set as an evalgate suite (https://github.com/victorpinheiroo/evalgate-br).
+
+    uv run evalgate run --suite rtc.evalgate_suite:ReformaSuite \
+        --model databricks/databricks-qwen35-122b-a10b        (calculator on :8080)
+
+Each question goes through the whole agent: retrieval, the official calculator over MCP and the
+verifier. evalgate owns models, records and statistics. It is a dev dependency: nothing the app
+runs imports this module.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from contextlib import asynccontextmanager
+from datetime import date
+
+import httpx
+from evalgate.suite import Case, Verdict, fingerprint
+
+from rtc.calculadora import DEFAULT_URL
+from rtc.graph import PROMPTS, Agent, Answer, load_prompt
+from rtc.qa_eval import GOLDEN, check
+from rtc.retrieve import Retriever
+
+CHECKS = ("outcome_ok", "citation_ok", "values_ok")
+
+
+class SharedRetriever:
+    """One index for every case: loaded on first use, one search at a time (CPU models)."""
+
+    def __init__(self):
+        self._lock, self._inner = threading.Lock(), None
+
+    def search(self, *args, **kw):
+        with self._lock:
+            if self._inner is None:
+                self._inner = Retriever.load("dispositivo")
+            return self._inner.search(*args, **kw)
+
+
+class Metered:
+    """Sums model time over one case, as first measured (cached responses keep their latency)."""
+
+    def __init__(self, inner):
+        self.inner, self.provider, self.model = inner, inner.provider, inner.model
+        self.ms: list[int] = []
+
+    def complete(self, *args, **kw):
+        r = self.inner.complete(*args, **kw)
+        self.ms.append(r.latency_ms)
+        return r
+
+
+class ReformaSuite:
+    name = "reforma-tributaria"
+    scoring = "1"  # bump when `score` changes; the golden set's content is hashed
+
+    def __init__(self):
+        self.version = f"{self.scoring}-{fingerprint(GOLDEN)}"
+        lines = GOLDEN.read_text(encoding="utf-8").splitlines()
+        self.golden = {c["id"]: c for c in map(json.loads, filter(None, lines))}
+        self.retriever = SharedRetriever()
+
+    def prompts(self) -> dict[str, str]:
+        return {
+            n: f"{load_prompt(n).version}-{fingerprint(PROMPTS / f'{n}.yml')}"
+            for n in ("router", "tools", "synth", "judge")
+        }
+
+    def cases(self) -> list[Case]:
+        return [
+            Case(
+                id=c["id"],
+                input=c["pergunta"],
+                target={k: c.get(k) for k in ("desfecho", "artigos", "valores")},
+                meta={"rota": c["rota"]},
+            )
+            for c in self.golden.values()
+        ]
+
+    @asynccontextmanager
+    async def agent(self, model_id: str):
+        """A tool session per case (cases run in parallel); the index is shared."""
+        provider, _, model = model_id.partition("/")
+        name = model if provider == "databricks" else f"{provider}:{model}"
+        async with httpx.AsyncClient(timeout=10) as http:
+            # Without this, a calculator that is down would look like a model that fails.
+            (await http.get(f"{DEFAULT_URL}/dados-abertos/versao")).raise_for_status()
+        async with Agent.open(name, self.retriever) as agent:
+            yield agent
+
+    async def solve(self, case: Case, model_id: str) -> dict:
+        c = self.golden[case.id]
+        async with self.agent(model_id) as agent:
+            agent.llm = meter = Metered(agent.llm)
+            a = await agent.ask(c["pergunta"], date.fromisoformat(c["hoje"]))
+        return {"answer": a.model_dump(mode="json"), "llm_ms": sum(meter.ms)}
+
+    def score(self, case: Case, output: dict) -> Verdict:
+        a = Answer.model_validate(output["answer"])
+        r = check(self.golden[case.id], a)
+        applied = [r[k] for k in CHECKS if r[k] is not None]
+        return Verdict(
+            correct=r["passed"],
+            score=sum(applied) / len(applied),
+            answer=a.desfecho,
+            detail={
+                **r,
+                "expected": case.target,
+                "resposta": a.resposta,
+                "ferramentas": [x["ferramenta"] for x in a.calculos],
+            },
+            latency_ms=output["llm_ms"] or None,
+        )
