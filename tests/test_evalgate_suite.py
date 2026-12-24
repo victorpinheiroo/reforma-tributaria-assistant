@@ -100,3 +100,21 @@ def test_a_second_attempt_bypasses_the_cache(monkeypatch):
     assert isinstance(s.client("databricks/x"), CachedClient)
     s.fresh = True
     assert isinstance(s.client("databricks/x"), Offline)
+
+
+def test_tools_are_resent_without_numeric_bounds_when_the_engine_rejects_them(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-value")
+    sent = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        sent.append(req.content.decode())
+        if "exclusiveMinimum" in sent[-1]:
+            return httpx.Response(400, json={"message": "Invalid JSON schema"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    c = GeminiClient("gemini-x")  # same request code as the Databricks client
+    c._http = httpx.Client(transport=httpx.MockTransport(handler))
+    schema = {"type": "object", "properties": {"v": {"type": "number", "exclusiveMinimum": 0}}}
+    tools = [{"type": "function", "function": {"name": "f", "parameters": schema}}]
+    assert c.complete([Message(role="user", content="oi")], tools=tools).text == "ok"
+    assert len(sent) == 2 and '"number"' in sent[1]
