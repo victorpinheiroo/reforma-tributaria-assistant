@@ -10,6 +10,7 @@ runs imports this module.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 from contextlib import asynccontextmanager
@@ -19,7 +20,8 @@ import httpx
 from evalgate.suite import Case, Verdict, fingerprint
 
 from rtc.calculadora import DEFAULT_URL
-from rtc.graph import PROMPTS, Agent, Answer, load_prompt
+from rtc.graph import PROMPTS, Agent, Answer, Toolbox, load_prompt
+from rtc.llm import LLMClient, make_client
 from rtc.qa_eval import GOLDEN, check
 from rtc.retrieve import Retriever
 
@@ -61,6 +63,7 @@ class ReformaSuite:
         lines = GOLDEN.read_text(encoding="utf-8").splitlines()
         self.golden = {c["id"]: c for c in map(json.loads, filter(None, lines))}
         self.retriever = SharedRetriever()
+        self._clients: dict[str, LLMClient] = {}
 
     def prompts(self) -> dict[str, str]:
         return {
@@ -79,16 +82,23 @@ class ReformaSuite:
             for c in self.golden.values()
         ]
 
+    def client(self, model_id: str) -> LLMClient:
+        """One client per model: signing in to Databricks takes seconds."""
+        if model_id not in self._clients:
+            provider, _, model = model_id.partition("/")
+            name = model if provider == "databricks" else f"{provider}:{model}"
+            self._clients[model_id] = make_client(name)
+        return self._clients[model_id]
+
     @asynccontextmanager
     async def agent(self, model_id: str):
-        """A tool session per case (cases run in parallel); the index is shared."""
-        provider, _, model = model_id.partition("/")
-        name = model if provider == "databricks" else f"{provider}:{model}"
+        """A tool session per case (cases run in parallel); the index and client are shared."""
         async with httpx.AsyncClient(timeout=10) as http:
             # Without this, a calculator that is down would look like a model that fails.
             (await http.get(f"{DEFAULT_URL}/dados-abertos/versao")).raise_for_status()
-        async with Agent.open(name, self.retriever) as agent:
-            yield agent
+        llm = await asyncio.to_thread(self.client, model_id)
+        async with Toolbox.open() as tools:
+            yield Agent(llm, self.retriever, tools)
 
     async def solve(self, case: Case, model_id: str) -> dict:
         c = self.golden[case.id]
