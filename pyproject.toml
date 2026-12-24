@@ -60,7 +60,7 @@ select = ["E", "F", "I", "B", "UP"]
 
 # CPU-only torch on Linux (CI, Docker): the default wheel ships CUDA and is several GB.
 [tool.uv.sources]
-evalgate-br = { git = "https://github.com/victorpinheiroo/evalgate-br", tag = "v0.3.0" }
+evalgate-br = { git = "https://github.com/victorpinheiroo/evalgate-br", tag = "v0.4.0" }
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [[tool.uv.index]]

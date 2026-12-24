@@ -10,7 +10,7 @@ from test_graph import FakeLLM, FakeRetriever, FakeTools, router
 
 from rtc.evalgate_suite import ReformaSuite
 from rtc.graph import Agent, RouterOut
-from rtc.llm import GeminiClient, Message, ToolCall
+from rtc.llm import CachedClient, GeminiClient, Message, ToolCall
 
 
 def suite(ids, llm, tools=None):
@@ -82,3 +82,21 @@ def test_gemini_client_sends_schema_and_tools_and_reads_tool_calls(monkeypatch):
     assert c.complete(q, schema=RouterOut).parsed["rota"] == "conceitual"
     assert c.complete(q, tools=FakeTools.specs).tool_calls[0].arguments == {"x": 1}
     assert [b["model"] for b in seen] == ["gemini-x"] * 2 and "response_format" in seen[0]
+
+
+def test_asking_back_and_declining_are_critical():
+    assert sum(c.critical for c in ReformaSuite().cases()) == 15
+
+
+def test_a_second_attempt_bypasses_the_cache(monkeypatch):
+    class Offline:
+        provider, model = "databricks", "x"
+
+        def __init__(self, model):
+            pass
+
+    monkeypatch.setattr("rtc.llm.DatabricksClient", Offline)
+    s = ReformaSuite()
+    assert isinstance(s.client("databricks/x"), CachedClient)
+    s.fresh = True
+    assert isinstance(s.client("databricks/x"), Offline)

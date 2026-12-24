@@ -63,7 +63,8 @@ class ReformaSuite:
         lines = GOLDEN.read_text(encoding="utf-8").splitlines()
         self.golden = {c["id"]: c for c in map(json.loads, filter(None, lines))}
         self.retriever = SharedRetriever()
-        self._clients: dict[str, LLMClient] = {}
+        self.fresh = False  # evalgate sets it to skip the cache
+        self._clients: dict[tuple[str, bool], LLMClient] = {}
 
     def prompts(self) -> dict[str, str]:
         return {
@@ -78,17 +79,21 @@ class ReformaSuite:
                 input=c["pergunta"],
                 target={k: c.get(k) for k in ("desfecho", "artigos", "valores")},
                 meta={"rota": c["rota"]},
+                # Asking back, declining, "not in effect yet", "no official number": few cases
+                # each, so the gate checks them one by one.
+                critical=c["desfecho"] != "resposta",
             )
             for c in self.golden.values()
         ]
 
     def client(self, model_id: str) -> LLMClient:
         """One client per model: signing in to Databricks takes seconds."""
-        if model_id not in self._clients:
+        key = (model_id, self.fresh)
+        if key not in self._clients:
             provider, _, model = model_id.partition("/")
             name = model if provider == "databricks" else f"{provider}:{model}"
-            self._clients[model_id] = make_client(name)
-        return self._clients[model_id]
+            self._clients[key] = make_client(name, cache=not self.fresh)
+        return self._clients[key]
 
     @asynccontextmanager
     async def agent(self, model_id: str):

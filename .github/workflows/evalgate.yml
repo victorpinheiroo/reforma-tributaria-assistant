@@ -61,7 +61,7 @@ jobs:
             localhost:8080/api/calculadora/dados-abertos/versao
       - id: model
         run: echo "name=$(yq .agent config/models.yml)" >> "$GITHUB_OUTPUT"
-      - uses: victorpinheiroo/evalgate-br@v0.3.0
+      - uses: victorpinheiroo/evalgate-br@v0.4.0
         with:
           suite: rtc.evalgate_suite:ReformaSuite
           model: databricks/${{ steps.model.outputs.name }}
