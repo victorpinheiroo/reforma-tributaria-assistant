@@ -87,12 +87,15 @@ def tool_spec(name: str, description: str, parameters: dict) -> dict:
     }
 
 
-BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf")
+BOUNDS = {
+    *("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"),
+    *("minItems", "maxItems", "uniqueItems", "minLength", "maxLength", "pattern"),
+}
 
 
 def without_bounds(node: Any) -> Any:
-    """Tool schemas without numeric limits, for engines that reject them (Gemma: "number types do
-    not support exclusiveMinimum"). The tool server still validates the arguments."""
+    """Tool schemas without value and size limits, for engines that reject them (Gemma: "number
+    types do not support exclusiveMinimum"). The tool server still validates the arguments."""
     if isinstance(node, dict):
         return {k: without_bounds(v) for k, v in node.items() if k not in BOUNDS}
     if isinstance(node, list):
