@@ -87,6 +87,22 @@ def tool_spec(name: str, description: str, parameters: dict) -> dict:
     }
 
 
+BOUNDS = {
+    *("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"),
+    *("minItems", "maxItems", "uniqueItems", "minLength", "maxLength", "pattern"),
+}
+
+
+def without_bounds(node: Any) -> Any:
+    """Tool schemas without value and size limits, for engines that reject them (Gemma: "number
+    types do not support exclusiveMinimum"). The tool server still validates the arguments."""
+    if isinstance(node, dict):
+        return {k: without_bounds(v) for k, v in node.items() if k not in BOUNDS}
+    if isinstance(node, list):
+        return [without_bounds(v) for v in node]
+    return node
+
+
 _JSON_BLOCK = re.compile(r"\{.*\}", re.DOTALL)
 
 
@@ -168,6 +184,9 @@ class DatabricksClient:
             payload.pop("response_format")
             hint = "\n\nAnswer with a single JSON object only, matching this JSON schema:\n"
             payload["messages"][0]["content"] += hint + json.dumps(json_schema(schema))
+            resp = self._post(payload)
+        if tools and resp.status_code == 400:
+            payload["tools"] = without_bounds(tools)
             resp = self._post(payload)
         latency = int((time.perf_counter() - t0) * 1000)
         resp.raise_for_status()
