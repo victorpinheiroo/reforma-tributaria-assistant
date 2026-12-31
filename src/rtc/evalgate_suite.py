@@ -15,6 +15,7 @@ import json
 import threading
 from contextlib import asynccontextmanager
 from datetime import date
+from functools import cache
 
 import httpx
 from evalgate.suite import Case, Verdict, fingerprint
@@ -25,7 +26,25 @@ from rtc.llm import LLMClient, make_client
 from rtc.qa_eval import GOLDEN, check
 from rtc.retrieve import Retriever
 
+PROVISIONS = GOLDEN.parents[1] / "corpus" / "processed" / "provisions.jsonl"
 CHECKS = ("outcome_ok", "citation_ok", "values_ok")
+
+
+@cache
+def articles(today: date) -> dict[str, str]:
+    """Full text of every article; provisions not in effect yet on `today` say when they start."""
+    out: dict[str, list[str]] = {}
+    for line in PROVISIONS.read_text(encoding="utf-8").splitlines():
+        p = json.loads(line)
+        if p["revogado"]:
+            continue
+        place = p["citacao"].partition(", art. ")[2]
+        start = date.fromisoformat(p["vigencia_inicio"]) if p["vigencia_inicio"] else today
+        when = f" [produz efeitos a partir de {start:%d/%m/%Y}]" if start > today else ""
+        out.setdefault(f"{p['lei']}, art. {p['artigo']}", []).append(
+            f"art. {place}{when}: {p['texto']}"
+        )
+    return {art: f"{art.partition(',')[0]}\n" + "\n".join(t) for art, t in out.items()}
 
 
 class SharedRetriever:
@@ -128,3 +147,19 @@ class ReformaSuite:
             },
             latency_ms=output["llm_ms"] or None,
         )
+
+    def judge_item(self, case: Case, detail: dict) -> dict | None:
+        """For evalgate's judge: answers about the law that passed because they cite an expected
+        article. Nothing else reads what they say. Amounts are already checked.
+        """
+        if not detail.get("citation_ok") or detail.get("values_ok") is not None:
+            return None
+        c = self.golden[case.id]
+        today = date.fromisoformat(c["hoje"])
+        texts = articles(today)
+        cited = [a for a in c["artigos"] + detail["cited"] if a in texts]
+        return {
+            "question": f"{c['pergunta']} (pergunta feita em {today:%d/%m/%Y})",
+            "reference": "\n\n".join(texts[a] for a in dict.fromkeys(cited)),
+            "answer": detail["resposta"],
+        }
