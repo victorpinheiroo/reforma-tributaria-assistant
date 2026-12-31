@@ -122,3 +122,14 @@ def test_tools_are_resent_without_bounds_when_the_engine_rejects_them(monkeypatc
     tools = [{"type": "function", "function": {"name": "f", "parameters": schema}}]
     assert c.complete([Message(role="user", content="oi")], tools=tools).text == "ok"
     assert len(sent) == 2 and '"number"' in sent[1]
+
+
+def test_the_judge_reads_only_answers_about_the_law_with_their_articles():
+    s = ReformaSuite()
+    case = next(c for c in s.cases() if c.id == "q08")  # art. 169 starts in 2027
+    detail = {"citation_ok": True, "values_ok": None, "cited": [], "resposta": "Ainda não."}
+    item = s.judge_item(case, detail)
+    assert item["answer"] == "Ainda não." and "23/11/2026" in item["question"]
+    assert "art. 169 [produz efeitos a partir de 01/01/2027]" in item["reference"]
+    assert s.judge_item(case, detail | {"values_ok": True}) is None  # amounts: already checked
+    assert s.judge_item(case, detail | {"citation_ok": None}) is None

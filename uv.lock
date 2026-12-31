@@ -754,8 +754,8 @@ wheels = [
 
 [[package]]
 name = "evalgate-br"
-version = "0.4.1"
-source = { git = "https://github.com/victorpinheiroo/evalgate-br?tag=v0.4.1#ccd14a843d27528a54bb734d2bf136863837a0a2" }
+version = "0.5.2"
+source = { git = "https://github.com/victorpinheiroo/evalgate-br?tag=v0.5.2#02ec86a4ae6e7ade1c575444c2e272330fbde556" }
 dependencies = [
     { name = "databricks-sdk" },
     { name = "google-genai" },
@@ -3580,7 +3580,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 app = [{ name = "streamlit", specifier = ">=1.67.0" }]
 dev = [
-    { name = "evalgate-br", git = "https://github.com/victorpinheiroo/evalgate-br?tag=v0.4.1" },
+    { name = "evalgate-br", git = "https://github.com/victorpinheiroo/evalgate-br?tag=v0.5.2" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.5" },
 ]

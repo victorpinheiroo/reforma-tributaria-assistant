@@ -87,7 +87,7 @@ jobs:
         id: model
         run: echo "name=$(yq .agent config/models.yml)" >> "$GITHUB_OUTPUT"
       - if: steps.changed.outputs.relevant == 'true'
-        uses: victorpinheiroo/evalgate-br@v0.4.1
+        uses: victorpinheiroo/evalgate-br@v0.5.2
         with:
           suite: rtc.evalgate_suite:ReformaSuite
           model: databricks/${{ steps.model.outputs.name }}

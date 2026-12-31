@@ -32,3 +32,5 @@ corpus/raw/*.htm
 # evalgate run records and Inspect logs
 runs/
 logs/
+# Labelling sheets for evalgate's judge
+evals/judge/

@@ -93,12 +93,24 @@ model. Calculator refusals come back as `erro`, never as a made-up number.
 }
 ```
 
+## Every pull request is evaluated
+
+A change to a prompt, the model, the corpus or the code runs the 62 questions through the whole
+agent and is compared case by case with `main` by
+[evalgate-br](https://github.com/victorpinheiroo/evalgate-br); merging requires that check. A
+significant drop blocks, and so does failing twice on one of the 15 questions where the right answer
+is to ask back, decline or say there is no official number. How 8 free models do on these questions
+is on the [public leaderboard](https://victorpinheiroo.github.io/evalgate-br/en/).
+
+These checks look at the outcome, the cited article and the amounts. They do not judge every sentence
+of an explanation about the law.
+
 ## Develop and reproduce
 
 ```bash
 uv sync --group app
 scripts/setup_calculadora.sh run          # official calculator 1.7.2 on :8080 (portable JDK 25)
-uv run pytest                             # 54 tests, no network: calculator answers are replayed
+uv run pytest                             # no network: calculator answers are replayed
 uv run python -m rtc.ingest.build         # corpus/processed from corpus/raw (pinned by sha256)
 uv run python -m rtc.retrieval_eval       # evals/results/retrieval.md
 uv run python -m rtc.qa_eval              # evals/results/qa.md (needs Databricks auth)
